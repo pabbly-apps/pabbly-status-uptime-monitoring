@@ -7,6 +7,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.9.6] - 2026-12-22
+
+### Fixed
+
+#### Removing an admin now takes effect immediately
+
+`authenticateToken` verified the signature and expiry, then called `next()`. It never read the database, so the token was the only authority. The payload carries just `{id, email}` and lives for seven days by default, which meant **setting `is_active = false` or deleting the row did nothing** — the holder kept full access to every `/api/admin/*` route until the token expired on its own. `is_active` was consulted only at login.
+
+`/api/auth/verify` had the same gap from the other direction: it read the row but omitted `is_active`, so a deactivated account still verified and the SPA had no signal to end the session.
+
+Both now re-read the account. `loadActiveUser()` fetches the row on each authenticated request and returns null when it is missing or deactivated; the middleware answers 401, which is what the axios interceptor clears the session on. Identity is taken from the database row rather than the token's copy, so a changed email cannot persist in an old token.
+
+`optionalAuth` performs the same check, so a deactivated admin stops seeing private services on the public status page. It skips the query entirely when no token is present, which is the usual case on those routes, so anonymous page loads cost nothing extra.
+
+A database failure during the lookup answers **503**, not 401. An outage is not a bad token, and answering 401 would sign every admin out whenever the database hiccups.
+
+This is a lookup by primary key on each authenticated request. Public traffic is unaffected.
+
+**Not included:** a `token_version` column, which would also invalidate tokens on password or role change. That needs a schema change and is not required for the case this fixes — removing an admin.
+
+**Files Changed:**
+- `backend/src/middleware/auth.js` — `loadActiveUser()`; `authenticateToken` and `optionalAuth` are now async and re-read the row
+- `backend/src/controllers/authController.js` — `verifyToken` selects and checks `is_active`
+- `backend/package.json` → 1.9.6
+
+**Migration:** none. `is_active` already exists (migration 006). No config change, no new dependency. `git pull` → `pm2 restart`.
+
+**Test:** against a scratch database holding one active and one deactivated admin, with a third token naming a row that does not exist: the active token returns 200 on `/api/admin/apis` and `/api/auth/verify`, while the deactivated and deleted tokens both return 401 where they previously returned 200. Anonymous access to `/api/public/status` is unchanged.
+
+---
+
 ## [1.9.5] - 2026-12-22
 
 ### Fixed

@@ -129,7 +129,7 @@ export const verifyToken = async (req, res) => {
     const userId = req.user.id;
 
     const result = await query(
-      'SELECT id, email, full_name, profile_picture, last_login FROM admin_user WHERE id = $1',
+      'SELECT id, email, full_name, profile_picture, last_login, is_active FROM admin_user WHERE id = $1',
       [userId]
     );
 
@@ -137,6 +137,15 @@ export const verifyToken = async (req, res) => {
       return res.status(404).json({
         error: 'User not found',
         message: 'Admin user does not exist',
+      });
+    }
+
+    // A deactivated account previously still verified here, so the SPA had no
+    // signal to end the session. 401 is what the axios interceptor clears on.
+    if (result.rows[0].is_active === false) {
+      return res.status(401).json({
+        error: 'Access denied',
+        message: 'This account is no longer active. Please login again.',
       });
     }
 
