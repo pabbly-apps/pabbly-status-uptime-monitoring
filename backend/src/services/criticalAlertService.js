@@ -3,6 +3,7 @@ import pool, { query } from '../config/database.js';
 import { decrypt } from '../utils/encryption.js';
 import { formatWithTimezone } from '../utils/timezone.js';
 import { safeFetch } from '../utils/safeFetch.js';
+import { redactAckLinks } from '../utils/ackToken.js';
 
 /**
  * Critical Phone Alarm Service
@@ -280,7 +281,7 @@ async function logDelivery(url, eventType, apiId, incidentId, payload, success, 
       `INSERT INTO webhook_logs
        (webhook_url, event_type, api_id, incident_id, payload, success, status_code, error_message, response_time)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-      [url, eventType, apiId, incidentId, payload, success, statusCode, errorMessage, responseTime]
+      [url, eventType, apiId, incidentId, redactAckLinks(payload), success, statusCode, errorMessage, responseTime]
     );
   } catch (error) {
     console.error('Failed to log critical alert delivery:', error);
@@ -545,7 +546,9 @@ export async function resolveCriticalAlert(api, incident) {
 async function verifyIncidentToken(incidentId, providedToken) {
   const result = await query(
     `SELECT i.id, i.ack_token, i.acknowledged_at, i.alarm_next_send_at,
-            i.silenced_devices, a.name AS api_name, a.alert_targets
+            i.silenced_devices, a.name AS api_name, a.alert_targets,
+            (i.alarm_next_send_at IS NULL
+             AND i.started_at < CURRENT_TIMESTAMP - INTERVAL '24 hours') AS link_expired
      FROM incidents i
      JOIN apis a ON i.api_id = a.id
      WHERE i.id = $1`,
@@ -566,6 +569,12 @@ async function verifyIncidentToken(incidentId, providedToken) {
   const expected = Buffer.from(incident.ack_token);
   const actual = Buffer.from(String(providedToken || ''));
   if (expected.length !== actual.length || !crypto.timingSafeEqual(expected, actual)) {
+    return { ok: false, status: 403, reason: 'invalid_token' };
+  }
+
+  // The longest alarm window is 2 hours, so a day later the link has no use.
+  // A live alarm never expires here, whatever its age.
+  if (incident.link_expired) {
     return { ok: false, status: 403, reason: 'invalid_token' };
   }
 
@@ -609,6 +618,9 @@ export async function silenceDeviceForIncident(incidentId, providedToken, device
     if (!check.ok) return check;
 
     const { incident } = check;
+
+    // Nothing is ringing, so there is nothing to silence.
+    if (!incident.alarm_next_send_at) return { ok: false, status: 409, reason: 'not_active' };
 
     const cfg = await getConfig();
     if (!cfg) return { ok: false, status: 503, reason: 'not_configured' };

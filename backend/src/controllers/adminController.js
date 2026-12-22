@@ -1,9 +1,11 @@
 import { query, getClient } from '../config/database.js';
 import { testWebhook as testWebhookService } from '../services/webhookService.js';
-import { sanitizeSVG } from '../config/upload.js';
+import { isLogoPath } from '../config/upload.js';
 import { encrypt } from '../utils/encryption.js';
 import { parseTargetSpec } from '../services/criticalAlertService.js';
 import { safeFetch } from '../utils/safeFetch.js';
+import { withoutAckToken, redactAckLinks } from '../utils/ackToken.js';
+import { clampInt, MAX_PAGE_SIZE, MAX_OFFSET } from '../utils/pagination.js';
 import { readFileSync } from 'fs';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
@@ -548,7 +550,8 @@ export const getDashboardStats = async (req, res) => {
 export const getPingLogs = async (req, res) => {
   try {
     const { apiId } = req.params;
-    const { limit = 100, offset = 0 } = req.query;
+    const limit = clampInt(req.query.limit, 100, 1, MAX_PAGE_SIZE);
+    const offset = clampInt(req.query.offset, 0, 0, MAX_OFFSET);
 
     const result = await query(
       `SELECT id, api_id, status, status_code, response_time, error_message, response_body, response_headers, pinged_at
@@ -665,7 +668,7 @@ export const getIncidents = async (req, res) => {
     res.json({
       success: true,
       count: result.rows.length,
-      incidents: result.rows,
+      incidents: result.rows.map(withoutAckToken),
     });
   } catch (error) {
     console.error('Get incidents error:', error);
@@ -701,7 +704,7 @@ export const createIncident = async (req, res) => {
     res.status(201).json({
       success: true,
       message: 'Incident created successfully',
-      incident: result.rows[0],
+      incident: withoutAckToken(result.rows[0]),
     });
   } catch (error) {
     console.error('Create incident error:', error);
@@ -777,7 +780,7 @@ export const updateIncident = async (req, res) => {
     res.json({
       success: true,
       message: 'Incident updated successfully',
-      incident: result.rows[0],
+      incident: withoutAckToken(result.rows[0]),
     });
   } catch (error) {
     console.error('Update incident error:', error);
@@ -807,7 +810,7 @@ export const deleteIncident = async (req, res) => {
     res.json({
       success: true,
       message: 'Incident deleted successfully',
-      incident: result.rows[0],
+      incident: withoutAckToken(result.rows[0]),
     });
   } catch (error) {
     console.error('Delete incident error:', error);
@@ -876,6 +879,7 @@ export const updateSettings = async (req, res) => {
     // Validate provided fields
     let err;
     if (page_title !== undefined && (err = validateString(page_title, 'Page title', 'page_title'))) return validationError(res, err);
+    if (logo_url !== undefined && logo_url !== null && logo_url !== '' && !isLogoPath(logo_url)) return validationError(res, 'Logo must be a file uploaded through the logo upload');
     if (custom_message !== undefined && custom_message !== null && (err = validateString(custom_message, 'Custom message', 'custom_message'))) return validationError(res, err);
     if (brand_color !== undefined && (err = validateString(brand_color, 'Brand color', 'brand_color'))) return validationError(res, err);
     if (webhook_url !== undefined && webhook_url !== null && (err = validateString(webhook_url, 'Webhook URL', 'webhook_url'))) return validationError(res, err);
@@ -1078,11 +1082,6 @@ export const uploadLogo = async (req, res) => {
       });
     }
 
-    // Sanitize SVG files to remove script tags and event handlers
-    if (req.file.mimetype === 'image/svg+xml') {
-      sanitizeSVG(req.file.path);
-    }
-
     // Construct the URL path for the uploaded file
     const logoUrl = `/uploads/${req.file.filename}`;
 
@@ -1091,7 +1090,7 @@ export const uploadLogo = async (req, res) => {
       `UPDATE system_settings
        SET logo_url = $1, updated_at = CURRENT_TIMESTAMP
        WHERE id = 1
-       RETURNING *`,
+       RETURNING id`,
       [logoUrl]
     );
 
@@ -1106,7 +1105,6 @@ export const uploadLogo = async (req, res) => {
       success: true,
       message: 'Logo uploaded successfully',
       logo_url: logoUrl,
-      settings: result.rows[0],
     });
   } catch (error) {
     console.error('Upload logo error:', error);
@@ -1419,7 +1417,9 @@ export const testWebhook = async (req, res) => {
 
 export const getWebhookLogs = async (req, res) => {
   try {
-    const { limit = 50, offset = 0, apiId } = req.query;
+    const { apiId } = req.query;
+    const limit = clampInt(req.query.limit, 50, 1, MAX_PAGE_SIZE);
+    const offset = clampInt(req.query.offset, 0, 0, MAX_OFFSET);
 
     let queryText = 'SELECT id, webhook_url, event_type, api_id, incident_id, payload, status_code, success, error_message, response_time, created_at FROM webhook_logs';
     const values = [];
@@ -1449,7 +1449,8 @@ export const getWebhookLogs = async (req, res) => {
     res.json({
       success: true,
       total: parseInt(countResult.rows[0].total),
-      logs: result.rows,
+      // Rows written before 1.9.7 still hold the token.
+      logs: result.rows.map((row) => ({ ...row, payload: redactAckLinks(row.payload) })),
     });
   } catch (error) {
     console.error('Get webhook logs error:', error);

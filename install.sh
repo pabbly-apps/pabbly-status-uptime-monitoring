@@ -491,6 +491,8 @@ server {
         alias /opt/status-monitor/backend/uploads/;
         expires 30d;
         add_header Cache-Control "public, immutable";
+        # add_header here replaces the server-level headers, so repeat this one
+        add_header X-Content-Type-Options "nosniff" always;
     }
 
     # Security headers

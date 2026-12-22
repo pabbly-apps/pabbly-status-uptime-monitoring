@@ -560,9 +560,9 @@ export default function Settings() {
     const file = e.target.files[0];
     if (file) {
       // Validate file type
-      const allowedTypes = ['image/png', 'image/jpeg', 'image/jpg', 'image/svg+xml'];
+      const allowedTypes = ['image/png', 'image/jpeg', 'image/jpg'];
       if (!allowedTypes.includes(file.type)) {
-        toast.error('Please select a PNG, JPG, JPEG, or SVG file');
+        toast.error('Please select a PNG, JPG or JPEG file');
         return;
       }
 
@@ -1089,7 +1089,7 @@ export default function Settings() {
                   Custom Logo
                 </label>
                 <p className="text-sm text-gray-500 mb-3">
-                  Upload your custom logo (PNG, JPG, JPEG, or SVG, max 2MB)
+                  Upload your custom logo (PNG, JPG or JPEG, max 2MB)
                 </p>
 
                 {logoPreview && (
@@ -1117,7 +1117,7 @@ export default function Settings() {
                   <input
                     type="file"
                     id="logo"
-                    accept="image/png,image/jpeg,image/jpg,image/svg+xml"
+                    accept="image/png,image/jpeg,image/jpg"
                     onChange={handleLogoChange}
                     className="block w-full text-sm text-gray-500
                       file:mr-4 file:py-2 file:px-4

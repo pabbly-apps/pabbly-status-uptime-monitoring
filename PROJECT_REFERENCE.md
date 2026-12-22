@@ -357,7 +357,7 @@ All migrations are idempotent (IF NOT EXISTS / ADD COLUMN IF NOT EXISTS). Run in
 | DELETE | /incidents/:id | adminController.deleteIncident | Delete incident |
 | GET | /settings | adminController.getSettings | System settings |
 | PUT | /settings | adminController.updateSettings | Update settings |
-| POST | /settings/logo | adminController.uploadLogo | Upload logo (multer, 2MB, png/jpg/svg) |
+| POST | /settings/logo | adminController.uploadLogo | Upload logo (multer, 2MB, png/jpg) |
 | GET | /email-settings | adminController.getEmailSettings | SMTP config |
 | PUT | /email-settings | adminController.updateEmailSettings | Update SMTP |
 | POST | /email-settings/test | adminController.testEmailSettings | Send test email |
@@ -453,7 +453,7 @@ PostgreSQL pool: max 20 connections, idle timeout 30s, connect timeout 2s. Expor
 Reads `database/migrations/*.sql` files in order. Functions: `runMigrations()`, `runSeeds()`, `setupDatabase()`.
 
 ### upload.js
-Multer disk storage to `backend/uploads/`. Accepts PNG/JPG/JPEG/SVG, max 2MB. Exports `upload` middleware.
+Multer disk storage to `backend/uploads/`. Accepts PNG/JPG/JPEG, max 2MB. Exports `upload` middleware.
 
 ### auth.js (middleware)
 `authenticateToken(req, res, next)` - Extracts JWT from `Authorization: Bearer <token>`, verifies with JWT_SECRET, attaches `req.user`.

@@ -3,6 +3,12 @@ import {
   silenceDeviceForIncident,
   getIncidentForResponder,
 } from '../services/criticalAlertService.js';
+import { clampInt, MAX_PAGE_SIZE } from '../utils/pagination.js';
+
+// Named explicitly, never i.*: the incidents table also holds ack_token, which
+// lets its holder silence an alarm, and the alarm's device routing.
+const INCIDENT_COLUMNS = `i.id, i.api_id, i.title, i.description, i.status, i.status_code,
+        i.started_at, i.resolved_at, i.created_at, i.updated_at`;
 
 // A signed-in admin sees every service; a visitor sees only public ones.
 // Used by the routes mounted with optionalAuth in routes/public.js.
@@ -275,11 +281,11 @@ export const getUptimeStats = async (req, res) => {
 // Get recent incidents (only for public APIs)
 export const getRecentIncidents = async (req, res) => {
   try {
-    const { limit = 10 } = req.query;
+    const limit = clampInt(req.query.limit, 10, 1, MAX_PAGE_SIZE);
 
     const result = await query(
       `SELECT
-        i.*,
+        ${INCIDENT_COLUMNS},
         a.name as api_name
       FROM incidents i
       JOIN apis a ON i.api_id = a.id
@@ -306,11 +312,11 @@ export const getRecentIncidents = async (req, res) => {
 // Get recent incidents for private APIs (requires authentication)
 export const getPrivateIncidents = async (req, res) => {
   try {
-    const { limit = 10 } = req.query;
+    const limit = clampInt(req.query.limit, 10, 1, MAX_PAGE_SIZE);
 
     const result = await query(
       `SELECT
-        i.*,
+        ${INCIDENT_COLUMNS},
         a.name as api_name
       FROM incidents i
       JOIN apis a ON i.api_id = a.id
@@ -443,7 +449,7 @@ export const getResponseTimes = async (req, res) => {
 export const getPingLogs = async (req, res) => {
   try {
     const { apiId } = req.params;
-    const limit = parseInt(req.query.limit) || 60; // Default to 1 hour (60 pings)
+    const limit = clampInt(req.query.limit, 60, 1, 1440); // Default 1 hour, max 24 hours
 
     if (!(await canViewApi(req, apiId))) return notFound(res);
 
@@ -461,7 +467,7 @@ export const getPingLogs = async (req, res) => {
       WHERE api_id = $1
       ORDER BY pinged_at DESC
       LIMIT $2`,
-      [apiId, Math.min(limit, 1440)] // Max 24 hours
+      [apiId, limit]
     );
 
     res.json({
@@ -752,6 +758,7 @@ export const muteAlarmForDevice = async (req, res) => {
     const messages = {
       not_found: 'That incident no longer exists.',
       invalid_token: 'This link is invalid or has expired.',
+      not_active: 'That alarm has already stopped.',
       unknown_device: 'This link is not tied to a registered device.',
       not_configured: 'Critical alarms are not configured.',
       server_error: 'Something went wrong. Check the dashboard.',

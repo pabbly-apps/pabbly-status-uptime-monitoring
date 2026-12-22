@@ -3,21 +3,18 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import fs from 'fs';
 
-// Sanitize SVG content by removing script tags, event handlers, and other dangerous elements
-export const sanitizeSVG = (filePath) => {
-  const content = fs.readFileSync(filePath, 'utf8');
-  const sanitized = content
-    // Remove <script> tags and their content
-    .replace(/<script[\s\S]*?<\/script>/gi, '')
-    // Remove on* event handlers (onclick, onerror, onload, etc.)
-    .replace(/\s+on\w+\s*=\s*["'][^"']*["']/gi, '')
-    .replace(/\s+on\w+\s*=\s*[^\s>]+/gi, '')
-    // Remove href="javascript:..." attributes
-    .replace(/href\s*=\s*["']javascript:[^"']*["']/gi, 'href="#"')
-    // Remove xlink:href="javascript:..." attributes
-    .replace(/xlink:href\s*=\s*["']javascript:[^"']*["']/gi, 'xlink:href="#"');
-  fs.writeFileSync(filePath, sanitized, 'utf8');
+// Raster only. An SVG is a document that can carry script, and uploads are served
+// from the same origin as the admin app, so SVG is not accepted for new logos.
+const EXTENSION_FOR_TYPE = {
+  'image/png': '.png',
+  'image/jpeg': '.jpg',
+  'image/jpg': '.jpg',
 };
+
+// A path this module could have produced. .svg stays valid here so that a logo
+// uploaded before SVG was dropped keeps working when settings are saved.
+export const isLogoPath = (value) =>
+  typeof value === 'string' && /^\/uploads\/logo-\d+\.(png|jpe?g|svg)$/i.test(value);
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -36,19 +33,21 @@ const storage = multer.diskStorage({
   filename: (req, file, cb) => {
     // Generate unique filename: logo-timestamp.ext
     const uniqueSuffix = Date.now();
-    const ext = path.extname(file.originalname);
+    // From the checked type, never the client's filename: a .html name would
+    // otherwise be served back as a page.
+    const ext = EXTENSION_FOR_TYPE[file.mimetype];
     cb(null, `logo-${uniqueSuffix}${ext}`);
   },
 });
 
 // File filter - only allow images
 const fileFilter = (req, file, cb) => {
-  const allowedTypes = ['image/png', 'image/jpeg', 'image/jpg', 'image/svg+xml'];
-
-  if (allowedTypes.includes(file.mimetype)) {
+  if (Object.hasOwn(EXTENSION_FOR_TYPE, file.mimetype)) {
     cb(null, true);
   } else {
-    cb(new Error('Invalid file type. Only PNG, JPG, JPEG, and SVG files are allowed.'), false);
+    const error = new Error('Invalid file type. Only PNG, JPG and JPEG files are allowed.');
+    error.status = 400;
+    cb(error, false);
   }
 };
 
