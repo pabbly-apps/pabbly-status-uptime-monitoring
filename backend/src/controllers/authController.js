@@ -32,10 +32,23 @@ export const googleLogin = async (req, res) => {
     }
 
     // Verify the Google ID token
-    const ticket = await googleClient.verifyIdToken({
-      idToken: credential,
-      audience: process.env.GOOGLE_CLIENT_ID,
-    });
+    let ticket;
+    try {
+      ticket = await googleClient.verifyIdToken({
+        idToken: credential,
+        audience: process.env.GOOGLE_CLIENT_ID,
+      });
+    } catch (error) {
+      // Google being unreachable is our problem, not a bad token.
+      if (error.message?.startsWith('Failed to retrieve verification certificates')) throw error;
+
+      // The library puts the submitted token in its error text, so don't log it.
+      console.warn('Google sign-in refused: token failed verification');
+      return res.status(401).json({
+        error: 'Authentication failed',
+        message: 'Google sign-in could not be verified. Please try again.',
+      });
+    }
 
     const payload = ticket.getPayload();
     const { sub: googleId, email, email_verified, name, picture } = payload;
@@ -120,12 +133,6 @@ export const googleLogin = async (req, res) => {
     });
   } catch (error) {
     console.error('Google login error:', error);
-    if (error.message?.includes('Token used too late') || error.message?.includes('Invalid token')) {
-      return res.status(401).json({
-        error: 'Authentication failed',
-        message: 'Google token is invalid or expired. Please try again.',
-      });
-    }
     res.status(500).json({
       error: 'Server error',
       message: 'An error occurred during Google authentication',

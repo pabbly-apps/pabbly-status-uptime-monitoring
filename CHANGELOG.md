@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.9.8] - 2026-12-22
+
+### Fixed
+
+- A Google sign-in that fails verification answers 401 instead of 500, shows its message on the login page, and counts towards the refused-access alert. The submitted token is no longer written to the log.
+- `install.sh`: uploaded files are served with a restrictive Content-Security-Policy.
+
+**Migration:** none. Rebuild the frontend, then `pm2 restart`.
+
+---
+
 ## [1.9.7] - 2026-12-22
 
 ### Security

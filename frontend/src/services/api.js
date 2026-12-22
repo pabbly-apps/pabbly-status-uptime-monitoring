@@ -25,7 +25,9 @@ api.interceptors.request.use(
 api.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response?.status === 401) {
+    // A refused sign-in is shown on the login page; redirecting would hide it.
+    const isSignIn = error.config?.url?.includes('/auth/google-login');
+    if (error.response?.status === 401 && !isSignIn) {
       // Token expired or invalid
       localStorage.removeItem('token');
       localStorage.removeItem('user');

@@ -484,6 +484,8 @@ server {
         add_header Cache-Control "public, immutable";
         # add_header here replaces the server-level headers, so repeat this one
         add_header X-Content-Type-Options "nosniff" always;
+        # Uploads are images only: never let one run as a page
+        add_header Content-Security-Policy "default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'; sandbox" always;
     }
 
     # Security headers
