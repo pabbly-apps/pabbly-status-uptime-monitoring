@@ -7,6 +7,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.9.4] - 2026-12-22
+
+### Fixed
+
+#### Public status endpoints now scope results to public services
+
+Five endpoints under `/api/public` returned rows for any `api_id`, while their siblings on the same router filtered on `is_public`. A service marked private was therefore visible through them to anyone who could reach the status page, and `/public/response-times` with no `apiId` returned every service in a single response. `apis.id` is a serial, so nothing had to be guessed.
+
+The asymmetry was accidental rather than intended: `getOverallStatus`, `getServices`, `getUptimeStats` and `getRecentIncidents` all carry the filter, and these five were simply added without it.
+
+- `GET /public/ping-logs/:apiId` and `/drill-down` — these two also return `response_body` and `response_headers`, i.e. whatever the monitored endpoint replied with
+- `GET /public/ping-logs/:apiId/aggregated`
+- `GET /public/timeline`
+- `GET /public/response-times`
+
+Visibility is now resolved per caller rather than per route. A new `optionalAuth` middleware attaches `req.user` when a valid token is present and never rejects, so the routes stay open to visitors. `canViewApi()` guards the three `:apiId` handlers and `visibleApiFilter()` scopes the two aggregate queries. **A signed-in admin sees exactly what they saw before.** An unknown id and a non-public id both return the same 404, so the response does not indicate which of the two it was.
+
+`getTimeline` previously returned private `api_id`s in its timeline array while filtering them out of its own name lookup, leaving ids with no matching name. Both halves now agree.
+
+`ServiceDetailsModal` calls three of these endpoints with `fetch()` rather than the shared axios instance, so no token was attached and an admin opening a private service would have seen an empty chart. It now sends `Authorization` explicitly.
+
+Also in `getAggregatedPingLogs`: the `period` whitelist used a plain property lookup, so inherited keys such as `constructor` passed the guard and produced a 500. It now uses `hasOwnProperty`.
+
+**Files Changed:**
+- `backend/src/middleware/auth.js` — added `optionalAuth`
+- `backend/src/routes/public.js` — the five routes now mount `optionalAuth`
+- `backend/src/controllers/publicController.js` — `canViewApi()`, `visibleApiFilter()`, three guards, two filtered queries, `hasOwnProperty` on the period whitelist
+- `frontend/src/components/public/ServiceDetailsModal.jsx` — send `Authorization` on its three `fetch()` calls
+- `backend/package.json` → 1.9.4, `frontend/package.json` → 1.3.2
+
+**Migration:** none. No schema change, no config change, no new environment variable. `git pull` → `npm install --production` → `pm2 restart`, then rebuild the frontend.
+
+**Test:** verified against a throwaway database holding one public and one private service. As an anonymous caller the three `:apiId` routes return 404 for the private id and the two aggregate routes omit it; with a valid token all five return it unchanged; the public id is unaffected in both cases. The same probes against the previous build return the private service's `response_body`, which is what makes the test meaningful.
+
+---
+
 ## [1.9.3] - 2026-09-26
 
 ### Fixed
