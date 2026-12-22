@@ -41,3 +41,8 @@ temp/
 # Database
 *.sqlite
 *.db
+
+# Security audit output - never commit findings to the repo
+security-audit*
+*SECURITY-AUDIT*
+*-AUDIT-REPORT.md

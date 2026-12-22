@@ -12,7 +12,7 @@ import {
   getAggregatedPingLogs,
   getDrillDownPingLogs,
 } from '../controllers/publicController.js';
-import { authenticateToken } from '../middleware/auth.js';
+import { authenticateToken, optionalAuth } from '../middleware/auth.js';
 
 const router = express.Router();
 
@@ -36,19 +36,22 @@ router.get('/incidents', getRecentIncidents);
 // Get recent incidents for private APIs (requires authentication)
 router.get('/incidents/private', authenticateToken, getPrivateIncidents);
 
+// The routes below stay open to visitors, but only expose public services.
+// optionalAuth lets a signed-in admin keep seeing private services as before.
+
 // Get 90-day timeline data
-router.get('/timeline', getTimeline);
+router.get('/timeline', optionalAuth, getTimeline);
 
 // Get response time data for charts
-router.get('/response-times', getResponseTimes);
+router.get('/response-times', optionalAuth, getResponseTimes);
 
 // Get ping logs for a specific API
-router.get('/ping-logs/:apiId', getPingLogs);
+router.get('/ping-logs/:apiId', optionalAuth, getPingLogs);
 
 // Get aggregated ping logs for longer periods (7d, 90d)
-router.get('/ping-logs/:apiId/aggregated', getAggregatedPingLogs);
+router.get('/ping-logs/:apiId/aggregated', optionalAuth, getAggregatedPingLogs);
 
 // Get drill-down ping logs for a specific time period
-router.get('/ping-logs/:apiId/drill-down', getDrillDownPingLogs);
+router.get('/ping-logs/:apiId/drill-down', optionalAuth, getDrillDownPingLogs);
 
 export default router;

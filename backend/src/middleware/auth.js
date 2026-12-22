@@ -33,6 +33,25 @@ export const authenticateToken = (req, res, next) => {
   }
 };
 
+// Attach the user when a valid token is present, but never reject.
+// Used by public routes that must stay open to visitors while still
+// showing private data to a signed-in admin.
+export const optionalAuth = (req, res, next) => {
+  const authHeader = req.headers['authorization'];
+  const token = authHeader && authHeader.split(' ')[1];
+
+  if (token) {
+    try {
+      req.user = jwt.verify(token, process.env.JWT_SECRET);
+    } catch {
+      // Ignore a bad or expired token here: the caller is simply treated
+      // as a visitor. Routes that require a valid token use authenticateToken.
+    }
+  }
+
+  next();
+};
+
 // Optional: Refresh token functionality
 export const generateAccessToken = (user) => {
   return jwt.sign(
