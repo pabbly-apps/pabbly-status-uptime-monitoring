@@ -268,13 +268,19 @@ export default function Settings() {
     }
   };
 
+  // Saved, but something will not work, e.g. an alert channel that cannot deliver.
+  const showSaveWarning = (response) => {
+    if (response?.warning) toast(response.warning, { icon: '⚠️', duration: 10000 });
+  };
+
   const handleSystemSubmit = async (e) => {
     if (e && e.preventDefault) e.preventDefault();
     setSaving(true);
 
     try {
-      await updateSettings(systemSettings);
+      const response = await updateSettings(systemSettings);
       toast.success('System settings updated successfully');
+      showSaveWarning(response);
     } catch (error) {
       console.error('Update error:', error);
       toast.error(error.response?.data?.message || 'Failed to update settings');
@@ -303,7 +309,7 @@ export default function Settings() {
   const persistDevices = async (entries) => {
     const next = { ...systemSettings, ha_notify_targets: entries.map((d) => d.raw).join(', ') };
     setSystemSettings(next);
-    await updateSettings(next);
+    showSaveWarning(await updateSettings(next));
     setSavedTargets(entries.map((d) => d.target));
   };
 

@@ -11,8 +11,19 @@ import { startMonitoring } from './services/monitorService.js';
 import { startUptimeCalculations } from './services/uptimeService.js';
 import { startCriticalAlertRepeater } from './services/criticalAlertService.js';
 
+import { checkSecrets } from './utils/startupChecks.js';
+import { alertChannelProblems } from './utils/alertChannels.js';
+import { securityMonitor } from './middleware/securityMonitor.js';
+
 // Load environment variables
 dotenv.config();
+
+const secrets = checkSecrets();
+if (secrets.fatal) {
+  console.error(`❌ Refusing to start: ${secrets.fatal}`);
+  process.exit(1);
+}
+secrets.warnings.forEach((warning) => console.warn(`⚠️  ${warning}`));
 
 // ES modules __dirname equivalent
 const __filename = fileURLToPath(import.meta.url);
@@ -124,8 +135,8 @@ import publicRoutes from './routes/public.js';
 import ackRoutes from './routes/ack.js';
 
 // Use routes (with rate limiters)
-app.use('/api/auth', authLimiter, authRoutes);
-app.use('/api/admin', adminLimiter, adminRoutes);
+app.use('/api/auth', securityMonitor, authLimiter, authRoutes);
+app.use('/api/admin', securityMonitor, adminLimiter, adminRoutes);
 app.use('/api/public/ack', ackLimiter, ackRoutes);
 app.use('/api/public', publicLimiter, publicRoutes);
 
@@ -173,6 +184,15 @@ app.listen(PORT, async () => {
     }
   } catch (error) {
     console.error('Failed to seed default admin:', error.message);
+  }
+
+  // Say so now if an alert channel is on but could not deliver, rather than
+  // letting it be discovered during an outage.
+  try {
+    const settings = await query('SELECT * FROM system_settings WHERE id = 1');
+    alertChannelProblems(settings.rows[0]).forEach((problem) => console.error(`❌ ${problem}`));
+  } catch (error) {
+    console.error('Failed to check alert channels:', error.message);
   }
 
   // Start background services

@@ -139,19 +139,25 @@ while true; do
     fi
 done
 
-# 3. Generate secure passwords automatically
+# 3. Google sign-in (the only way to log in to the dashboard)
+read -p "Enter Google OAuth Client ID (leave blank to add later): " GOOGLE_CLIENT_ID </dev/tty
+if [[ ! "$GOOGLE_CLIENT_ID" =~ ^[a-zA-Z0-9._-]*$ ]]; then
+    echo -e "${RED}Invalid client ID format!${NC}"
+    exit 1
+fi
+
+# 4. Generate secure passwords automatically
 echo ""
 echo -e "${GREEN}Generating secure passwords...${NC}"
 DB_PASSWORD=$(openssl rand -base64 32 | tr -d "=+/" | cut -c1-25)
 JWT_SECRET=$(openssl rand -base64 32)
-ADMIN_PASSWORD=$(openssl rand -base64 12 | tr -d "=+/" | cut -c1-12)
+ENCRYPTION_KEY=$(openssl rand -base64 32)
 
 echo ""
 echo -e "${BOLD}Configuration Summary:${NC}"
 echo -e "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 echo -e "  Domain:        ${GREEN}https://$DOMAIN${NC}"
 echo -e "  Admin Email:   ${GREEN}$ADMIN_EMAIL${NC}"
-echo -e "  Admin Pass:    ${GREEN}$ADMIN_PASSWORD${NC} ${YELLOW}(Save this!)${NC}"
 echo -e "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 echo ""
 read -p "Continue with installation? (Y/n): " -n 1 -r
@@ -291,7 +297,6 @@ echo -e "${GREEN}[7/10] Setting up PostgreSQL database...${NC}"
 sudo -u postgres psql << EOF > /dev/null 2>&1
 CREATE DATABASE $DB_NAME;
 CREATE USER $DB_USER WITH PASSWORD '$DB_PASSWORD';
-GRANT ALL PRIVILEGES ON DATABASE $DB_NAME TO $DB_USER;
 ALTER DATABASE $DB_NAME OWNER TO $DB_USER;
 \c $DB_NAME
 GRANT ALL ON SCHEMA public TO $DB_USER;
@@ -348,7 +353,8 @@ git clone -q "$REPO_URL" "$APP_DIR"
 # Setup backend
 cd "$APP_DIR/backend"
 
-# Create .env file
+# Create .env file (readable by its owner only, before any secret is written)
+install -m 600 /dev/null .env
 cat > .env << EOF
 # Database Configuration
 DATABASE_URL=postgresql://$DB_USER:$DB_PASSWORD@localhost:5432/$DB_NAME
@@ -356,6 +362,13 @@ DATABASE_URL=postgresql://$DB_USER:$DB_PASSWORD@localhost:5432/$DB_NAME
 # JWT Authentication
 JWT_SECRET=$JWT_SECRET
 JWT_EXPIRY=7d
+
+# Encrypts stored SMTP and Home Assistant credentials. Back this up.
+ENCRYPTION_KEY=$ENCRYPTION_KEY
+
+# Google sign-in
+GOOGLE_CLIENT_ID=$GOOGLE_CLIENT_ID
+ADMIN_EMAIL=$ADMIN_EMAIL
 
 # Server Configuration
 PORT=5000
@@ -374,6 +387,7 @@ cd "$APP_DIR/frontend"
 # Create frontend .env
 cat > .env << EOF
 VITE_API_URL=https://$DOMAIN/api
+VITE_GOOGLE_CLIENT_ID=$GOOGLE_CLIENT_ID
 EOF
 
 # Install and build frontend
@@ -387,31 +401,8 @@ echo -e "  ✓ Application files ready"
 ################################################################################
 echo -e "${GREEN}[9/10] Initializing database...${NC}"
 
-# Generate bcrypt hash for admin password
-cd "$APP_DIR/backend"
-HASHED_PASSWORD=$(node -e "
-const bcrypt = require('bcrypt');
-const password = process.argv[1];
-(async () => {
-  const hash = await bcrypt.hash(password, 10);
-  console.log(hash);
-})();
-" "$ADMIN_PASSWORD")
-
-# Wait for async operation to complete
-sleep 1
-
-# Create temporary schema with custom admin
-cd "$APP_DIR"
-cp database/schema.sql /tmp/schema_temp.sql
-
-# Replace admin email and password in schema
-sed -i "s/'admin@example.com'/'$ADMIN_EMAIL'/g" /tmp/schema_temp.sql
-sed -i "s/\\\$2b\\\$10\\\$VOgA\\.0dig5CThvoXu3JZteOHp5hVLygMmbF9dOP4rHOvLqHEMLAlK/$HASHED_PASSWORD/g" /tmp/schema_temp.sql
-
-# Run schema
-PGPASSWORD=$DB_PASSWORD psql -h localhost -U $DB_USER -d $DB_NAME -f /tmp/schema_temp.sql > /dev/null 2>&1
-rm /tmp/schema_temp.sql
+# The first admin is created from ADMIN_EMAIL when the backend starts.
+PGPASSWORD=$DB_PASSWORD psql -h localhost -U $DB_USER -d $DB_NAME -f "$APP_DIR/database/schema.sql" > /dev/null 2>&1
 
 # Apply migrations. schema.sql already contains everything for a fresh install,
 # but migrations are idempotent and this keeps the fresh-install and upgrade
@@ -584,6 +575,7 @@ fi
 # Save credentials to file
 ################################################################################
 CREDS_FILE="/root/status-monitor-credentials.txt"
+install -m 600 /dev/null "$CREDS_FILE"
 cat > "$CREDS_FILE" << EOF
 ================================================================================
 Status Monitor - Installation Complete!
@@ -598,16 +590,16 @@ ACCESS INFORMATION:
   🔐 Admin Dashboard:     https://$DOMAIN/admin/login
 
   Admin Email:    $ADMIN_EMAIL
-  Admin Password: $ADMIN_PASSWORD
-
-  ⚠️  IMPORTANT: Change your password immediately after first login!
+  Sign in with this Google account. If you left the Google Client ID blank, set
+  GOOGLE_CLIENT_ID in backend/.env and VITE_GOOGLE_CLIENT_ID in frontend/.env,
+  rebuild the frontend and restart the backend.
 
 DATABASE CREDENTIALS:
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
   Database Name:     $DB_NAME
   Database User:     $DB_USER
-  Database Password: $DB_PASSWORD
+  Database Password: stored in $APP_DIR/backend/.env
 
 USEFUL COMMANDS:
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -628,8 +620,8 @@ NEXT STEPS:
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
   1. Visit https://$DOMAIN/admin/login
-  2. Login with the credentials above
-  3. Change your password in Settings > Profile
+  2. Sign in with Google
+  3. Back up ENCRYPTION_KEY from backend/.env to a password manager
   4. Add your APIs to monitor in the admin dashboard
 
 ================================================================================
@@ -652,8 +644,7 @@ echo -e "${NC}"
 echo ""
 cat "$CREDS_FILE"
 echo ""
-echo -e "${YELLOW}${BOLD}⚠️  SAVE YOUR CREDENTIALS!${NC}"
-echo -e "Credentials have been saved to: ${GREEN}$CREDS_FILE${NC}"
+echo -e "These details have been saved to: ${GREEN}$CREDS_FILE${NC}"
 echo ""
 echo -e "${BLUE}Support: https://github.com/pabbly-apps/pabbly-status-uptime-monitoring/issues${NC}"
 echo ""

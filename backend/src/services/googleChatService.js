@@ -242,7 +242,46 @@ export async function sendGoogleChatNotification(eventType, api, incident, curre
 }
 
 /**
- * Send a test notification to Google Chat (synchronous — returns result)
+ * Post a security alert. Never throws.
+ * @param {number} total
+ * @param {Array<[string, number]>} topSources - [ip, count]
+ */
+export async function sendSecurityAlert(total, topSources) {
+  const startTime = Date.now();
+  try {
+    const result = await pool.query(
+      'SELECT google_chat_webhook_url, google_chat_webhook_enabled FROM system_settings WHERE id = 1'
+    );
+    const settings = result.rows[0];
+    if (!settings?.google_chat_webhook_enabled || !settings.google_chat_webhook_url?.trim()) return;
+
+    const payload = {
+      text: [
+        '🛡️ *SECURITY ALERT: refused access attempts*',
+        '',
+        `${total} refused sign-in or admin requests within 15 minutes.`,
+        ...topSources.map(([ip, count]) => `▸ ${ip} : ${count}`),
+        '',
+        'Further alerts are paused for 1 hour.',
+      ].join('\n'),
+    };
+    const response = await safeFetch(settings.google_chat_webhook_url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json; charset=UTF-8' },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(30000),
+    });
+    await logDelivery(
+      settings.google_chat_webhook_url, 'security_alert', null, null, payload,
+      response.ok, response.status, response.ok ? null : `HTTP ${response.status}`, Date.now() - startTime
+    );
+  } catch (error) {
+    console.error('Security alert could not be sent:', error.message);
+  }
+}
+
+/**
+ * Send a test message to the configured Google Chat webhook
  */
 export async function testGoogleChatWebhook() {
   const startTime = Date.now();

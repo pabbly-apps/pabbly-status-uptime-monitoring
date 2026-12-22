@@ -7,6 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.9.7] - 2026-12-22
+
+### Security
+
+- Incident responses return named fields only. Responder links are redacted in delivery logs, and stop working a day after the incident starts unless its alarm is still active.
+- The server refuses to start when `JWT_SECRET` is missing or is an example value from this repository.
+- Google sign-in requires a verified email and stays linked to the Google account first used. To re-link someone, remove and re-add them.
+- Changing the Home Assistant or SMTP host requires entering its credential again. Credentials are not forwarded when a request is redirected to another host.
+- Logos must be PNG or JPG. Existing SVG logos keep working.
+- Page sizes and offsets are limited.
+- Dependencies updated, including nodemailer 11.
+
+### Added
+
+- A Google Chat alert when there is a burst of refused sign-in or admin requests (20 in 15 minutes, at most one alert an hour).
+- Alert channels that are switched on but could not deliver are reported at startup and when settings are saved.
+
+### Changed
+
+- `install.sh` sets up Google sign-in and an encryption key, no longer prints credentials, and creates secret files readable by root only.
+
+**Migration:** none. Run `npm ci` in `backend`; run `npm ci && npm run build` in `frontend`; then `pm2 restart`.
+
+---
+
 ## [1.9.6] - 2026-12-22
 
 ### Fixed

@@ -38,7 +38,14 @@ export const googleLogin = async (req, res) => {
     });
 
     const payload = ticket.getPayload();
-    const { sub: googleId, email, name, picture } = payload;
+    const { sub: googleId, email, email_verified, name, picture } = payload;
+
+    if (!email || email_verified !== true) {
+      return res.status(403).json({
+        error: 'Access denied',
+        message: 'Your Google account email is not verified.',
+      });
+    }
 
     // Check domain against configured allowed domains
     const allowedDomains = await getAllowedDomains();
@@ -70,6 +77,17 @@ export const googleLogin = async (req, res) => {
       return res.status(403).json({
         error: 'Account disabled',
         message: 'Your account has been deactivated. Please contact an administrator.',
+      });
+    }
+
+    // The first sign-in links the Google account. After that the same address on
+    // a different Google account is not the same person (a reassigned mailbox,
+    // for example). Removing and re-adding the user clears the link.
+    if (user.google_id && user.google_id !== googleId) {
+      console.warn(`Google sign-in refused for admin #${user.id}: different Google account`);
+      return res.status(403).json({
+        error: 'Access denied',
+        message: 'This email is linked to a different Google account. Ask an administrator to remove and re-add you.',
       });
     }
 

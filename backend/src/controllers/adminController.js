@@ -5,6 +5,7 @@ import { encrypt } from '../utils/encryption.js';
 import { parseTargetSpec } from '../services/criticalAlertService.js';
 import { safeFetch } from '../utils/safeFetch.js';
 import { withoutAckToken, redactAckLinks } from '../utils/ackToken.js';
+import { alertChannelProblems } from '../utils/alertChannels.js';
 import { clampInt, MAX_PAGE_SIZE, MAX_OFFSET } from '../utils/pagination.js';
 import { readFileSync } from 'fs';
 import { fileURLToPath } from 'url';
@@ -28,6 +29,15 @@ function validateString(value, fieldName, maxKey) {
   if (typeof value !== 'string') return `${fieldName} must be a string`;
   if (value.length > MAX_LENGTHS[maxKey]) return `${fieldName} must be ${MAX_LENGTHS[maxKey]} characters or less`;
   return null;
+}
+
+// Scheme, host and port, for telling whether a URL still points at the same server.
+function originOf(value) {
+  try {
+    return new URL(String(value).trim()).origin;
+  } catch {
+    return null;
+  }
 }
 
 function validateNumber(value, fieldName, min, max) {
@@ -893,6 +903,15 @@ export const updateSettings = async (req, res) => {
     if (critical_alert_repeat_seconds !== undefined && (err = validateNumber(critical_alert_repeat_seconds, 'Alarm repeat interval', 10, 300))) return validationError(res, err);
     if (critical_alert_max_minutes !== undefined && (err = validateNumber(critical_alert_max_minutes, 'Alarm max duration', 1, 120))) return validationError(res, err);
 
+    // A stored token must not follow the URL to a new host: that would hand it
+    // to whoever runs that host. Moving host means entering the token again.
+    if (ha_base_url && (ha_token === undefined || ha_token === '••••••••••••••••')) {
+      const stored = (await query('SELECT ha_base_url, ha_token FROM system_settings WHERE id = 1')).rows[0];
+      if (stored?.ha_token && originOf(ha_base_url) !== originOf(stored.ha_base_url)) {
+        return validationError(res, 'Enter the Home Assistant token again when changing its URL');
+      }
+    }
+
     const updates = [];
     const values = [];
     let paramCount = 1;
@@ -1050,6 +1069,11 @@ export const updateSettings = async (req, res) => {
       }
     }
 
+    const problems = alertChannelProblems(result.rows[0]);
+    if (problems.length) {
+      warning = [warning, `Saved, but: ${problems.join('; ')}.`].filter(Boolean).join(' ');
+    }
+
     const updated = result.rows[0] || {};
     if (updated.smtp_pass) updated.smtp_pass = '••••••••••••••••';
     if (updated.ha_token) updated.ha_token = '••••••••••••••••';
@@ -1181,6 +1205,13 @@ export const updateEmailSettings = async (req, res) => {
     let values;
 
     if (smtp_pass === '••••••••••••••••') {
+      // The stored password must not follow the settings to a new server.
+      const stored = (await query('SELECT smtp_host, smtp_pass FROM system_settings WHERE id = 1')).rows[0];
+      const host = (value) => (value || '').trim().toLowerCase();
+      if (stored?.smtp_pass && host(smtp_host) && host(smtp_host) !== host(stored.smtp_host)) {
+        return validationError(res, 'Enter the SMTP password again when changing the SMTP host');
+      }
+
       // Don't update password if it's the placeholder
       updateQuery = `
         UPDATE system_settings

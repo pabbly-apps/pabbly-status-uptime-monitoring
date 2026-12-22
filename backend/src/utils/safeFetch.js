@@ -155,11 +155,12 @@ export const assertPublicTarget = async (urlString) => {
  */
 export const safeFetch = async (urlString, options = {}) => {
   let current = urlString;
+  let headers = options.headers;
 
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
     await assertPublicTarget(current);
 
-    const response = await fetch(current, { ...options, redirect: 'manual' });
+    const response = await fetch(current, { ...options, headers, redirect: 'manual' });
 
     const isRedirect = response.status >= 300 && response.status < 400;
     const location = response.headers.get('location');
@@ -169,7 +170,15 @@ export const safeFetch = async (urlString, options = {}) => {
       throw new BlockedTargetError(`Too many redirects (over ${MAX_REDIRECTS})`);
     }
 
-    current = new URL(location, current).toString();
+    const next = new URL(location, current);
+
+    // As fetch itself does: credentials meant for one origin stay there.
+    if (next.origin !== new URL(current).origin) {
+      headers = new Headers(headers);
+      ['authorization', 'cookie', 'proxy-authorization'].forEach((name) => headers.delete(name));
+    }
+
+    current = next.toString();
   }
 
   throw new BlockedTargetError('Redirect handling failed');

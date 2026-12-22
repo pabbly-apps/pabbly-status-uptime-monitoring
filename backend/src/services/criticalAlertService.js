@@ -3,6 +3,7 @@ import pool, { query } from '../config/database.js';
 import { decrypt } from '../utils/encryption.js';
 import { formatWithTimezone } from '../utils/timezone.js';
 import { safeFetch } from '../utils/safeFetch.js';
+import { alertChannelProblems } from '../utils/alertChannels.js';
 import { redactAckLinks } from '../utils/ackToken.js';
 
 /**
@@ -386,7 +387,16 @@ export async function startCriticalAlert(api, incident) {
       if (!api.is_critical) return;
 
       const cfg = await getConfig();
-      if (!cfg) return;
+      if (!cfg) {
+        const settings = await query('SELECT * FROM system_settings WHERE id = 1');
+        if (settings.rows[0]?.critical_alert_enabled) {
+          console.error(
+            `Critical alarm NOT sent for "${api.name}" (incident #${incident.id}): ` +
+            alertChannelProblems(settings.rows[0]).join('; ')
+          );
+        }
+        return;
+      }
 
       const targets = resolveTargets(cfg, api.alert_targets);
 
