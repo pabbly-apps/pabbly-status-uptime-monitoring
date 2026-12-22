@@ -3,6 +3,7 @@ import { testWebhook as testWebhookService } from '../services/webhookService.js
 import { sanitizeSVG } from '../config/upload.js';
 import { encrypt } from '../utils/encryption.js';
 import { parseTargetSpec } from '../services/criticalAlertService.js';
+import { safeFetch } from '../utils/safeFetch.js';
 import { readFileSync } from 'fs';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
@@ -1367,7 +1368,7 @@ export const testWebhook = async (req, res) => {
     // Send webhook
     const startTime = Date.now();
     try {
-      const response = await fetch(settings.webhook_url, {
+      const response = await safeFetch(settings.webhook_url, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

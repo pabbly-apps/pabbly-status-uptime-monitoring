@@ -2,6 +2,7 @@ import cron from 'node-cron';
 import { Agent } from 'undici';
 import { query } from '../config/database.js';
 import { detectAndCreateIncident, autoResolveIncident } from './incidentService.js';
+import { safeFetch } from '../utils/safeFetch.js';
 
 // Require N consecutive failures before marking an API as down
 const FAILURE_THRESHOLD = 2;
@@ -77,7 +78,10 @@ async function attemptPing(api, agent) {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), api.timeout_duration);
 
-    const response = await fetch(api.url, {
+    // safeFetch validates the resolved address before connecting and again on
+    // every redirect hop. Redirects are still followed, just re-checked, so a
+    // target that legitimately redirects keeps working.
+    const response = await safeFetch(api.url, {
       method: 'GET',
       headers: {
         'User-Agent': 'StatusMonitor/1.0',

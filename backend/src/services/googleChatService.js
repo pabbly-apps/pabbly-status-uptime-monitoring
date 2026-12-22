@@ -1,5 +1,6 @@
 import pool from '../config/database.js';
 import { formatWithTimezone } from '../utils/timezone.js';
+import { safeFetch } from '../utils/safeFetch.js';
 
 /**
  * Google Chat Webhook Service
@@ -169,7 +170,7 @@ export async function sendGoogleChatNotification(eventType, api, incident, curre
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 30000);
 
-      const response = await fetch(google_chat_webhook_url, {
+      const response = await safeFetch(google_chat_webhook_url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json; charset=UTF-8' },
         body: JSON.stringify(payload),
@@ -266,7 +267,7 @@ export async function testGoogleChatWebhook() {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 30000);
 
-    const response = await fetch(google_chat_webhook_url, {
+    const response = await safeFetch(google_chat_webhook_url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json; charset=UTF-8' },
       body: JSON.stringify(payload),

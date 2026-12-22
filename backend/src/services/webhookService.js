@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import pool from '../config/database.js';
 import { formatWithTimezone } from '../utils/timezone.js';
+import { safeFetch } from '../utils/safeFetch.js';
 
 /**
  * Webhook Service
@@ -165,7 +166,7 @@ export async function sendWebhook(eventType, api, incident, currentStatusCode = 
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 10000);
 
-      const response = await fetch(webhook_url, {
+      const response = await safeFetch(webhook_url, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -303,7 +304,7 @@ export async function testWebhook() {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 10000);
 
-    const response = await fetch(webhook_url, {
+    const response = await safeFetch(webhook_url, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',

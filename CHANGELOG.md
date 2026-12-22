@@ -7,6 +7,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.9.5] - 2026-12-22
+
+### Fixed
+
+#### Outbound requests are now validated at the point of connection
+
+Every outbound target in this product is an admin-supplied field: `apis.url`, and `webhook_url`, `google_chat_webhook_url` and `ha_base_url` in `system_settings`. `isInternalUrl()` checked `apis.url`, but only in `createAPI` and `updateAPI` — at save time. The request happens minutes to days later, so the check and the connection were never the same event, and the other three fields had no check at all.
+
+Three consequences followed from that gap:
+
+- **Redirects were not re-checked.** No call site set `redirect:`, so the default `follow` applied. A target that passed validation could redirect anywhere, and the hop was never examined.
+- **DNS was never resolved.** The check compared hostname *strings*, so any name resolving to an internal address passed.
+- **The deny list had holes.** Only the literal `127.0.0.1` was blocked, not the rest of `127.0.0.0/8`; bracketed IPv6 never matched the comparison at all; and the `catch` returned "not internal", so a parse failure allowed the request.
+
+`backend/src/utils/safeFetch.js` replaces this with a check at the point of connection. `assertPublicTarget()` parses the URL, restricts the scheme to http/https, resolves the hostname, and rejects unless **every** returned address is publicly routable — covering loopback, private, carrier-grade NAT, link-local (including cloud metadata at `169.254.169.254`), unique-local, multicast, reserved and documentation ranges, in both address families. IPv4-mapped IPv6 is decoded and judged on the embedded address, in both the dotted (`::ffff:127.0.0.1`) and hex (`::ffff:7f00:1`) forms, since the URL parser rewrites the first into the second. It fails closed: a parse failure, a resolution failure or an unexpected error all reject.
+
+`safeFetch()` wraps `fetch` with `redirect: 'manual'` and runs that same check on every hop, up to five. **Redirects are still followed** — they are re-validated rather than refused — so a monitor whose target legitimately redirects keeps working.
+
+All seven outbound call sites now route through it: `monitorService`, `webhookService` (×2), `googleChatService` (×2), `criticalAlertService`, and the webhook test in `adminController`. The `criticalAlertService` one matters most, as it carries `Authorization: Bearer <ha_token>`.
+
+**Residual limitation, stated plainly:** the address is validated and then connected to a moment later, so a DNS record that changes in that window is still theoretically exploitable. Closing that needs a connector pinned to the validated IP. This removes every bypass that does not require winning that race.
+
+**Files Changed:**
+- `backend/src/utils/safeFetch.js` — new; no external dependencies
+- `backend/src/services/monitorService.js`, `webhookService.js`, `googleChatService.js`, `criticalAlertService.js`, `backend/src/controllers/adminController.js` — call through `safeFetch`
+- `backend/package.json` → 1.9.5
+
+**Migration:** none. No schema change, no config change, no new dependency, so no `npm install` is required. `git pull` → `pm2 restart`.
+
+**Compatibility check before release:** all 21 configured monitors and all four alert destinations resolve to public hostnames, so nothing in the current configuration is affected by the new check.
+
+**Test:** 23 bypass forms are refused — loopback across `127.0.0.0/8`, decimal/octal/short IPv4 encodings, cloud metadata, private and CGNAT ranges, `::1`, unique-local, link-local, both IPv4-mapped spellings, and non-HTTP schemes — while ordinary public hosts still resolve. End to end against a scratch database, a public monitor succeeds while loopback, metadata and IPv4-mapped targets fail with the reason recorded; a public-to-public redirect is still followed to a 200.
+
+---
+
 ## [1.9.4] - 2026-12-22
 
 ### Fixed

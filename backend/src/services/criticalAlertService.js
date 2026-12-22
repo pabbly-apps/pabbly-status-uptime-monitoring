@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import pool, { query } from '../config/database.js';
 import { decrypt } from '../utils/encryption.js';
 import { formatWithTimezone } from '../utils/timezone.js';
+import { safeFetch } from '../utils/safeFetch.js';
 
 /**
  * Critical Phone Alarm Service
@@ -298,7 +299,7 @@ async function postToHomeAssistant(cfg, target, payload) {
   const timeoutId = setTimeout(() => controller.abort(), HA_TIMEOUT_MS);
 
   try {
-    const response = await fetch(url, {
+    const response = await safeFetch(url, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${cfg.token}`,
