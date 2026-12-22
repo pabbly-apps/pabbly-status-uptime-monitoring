@@ -4,6 +4,14 @@ import { formatTimestampWithTZ, formatFullTimestamp } from '../../utils/timezone
 import UptimeCalendar from './UptimeCalendar';
 import { useAuth } from '../../context/AuthContext';
 
+// These calls use fetch() directly rather than the axios instance, so the
+// token is not attached automatically. Private services are only returned to
+// a signed-in admin, so send it when we have one.
+const authHeaders = () => {
+  const token = localStorage.getItem('token');
+  return token ? { Authorization: `Bearer ${token}` } : {};
+};
+
 export default function ServiceDetailsModal({ service, isOpen, onClose }) {
   const { timezone } = useTimezone();
   const { isAuthenticated } = useAuth();
@@ -41,7 +49,8 @@ export default function ServiceDetailsModal({ service, isOpen, onClose }) {
       if (isAggregated) {
         // Fetch aggregated data for longer periods
         const response = await fetch(
-          `${import.meta.env.VITE_API_URL}/public/ping-logs/${service.id}/aggregated?period=${timeRange}&timezone=${encodeURIComponent(timezone)}`
+          `${import.meta.env.VITE_API_URL}/public/ping-logs/${service.id}/aggregated?period=${timeRange}&timezone=${encodeURIComponent(timezone)}`,
+          { headers: authHeaders() }
         );
         const data = await response.json();
 
@@ -65,7 +74,8 @@ export default function ServiceDetailsModal({ service, isOpen, onClose }) {
         const limit = 1440;
 
         const response = await fetch(
-          `${import.meta.env.VITE_API_URL}/public/ping-logs/${service.id}?limit=${limit}`
+          `${import.meta.env.VITE_API_URL}/public/ping-logs/${service.id}?limit=${limit}`,
+          { headers: authHeaders() }
         );
         const data = await response.json();
         setLogs(data.logs || []);
@@ -131,7 +141,8 @@ export default function ServiceDetailsModal({ service, isOpen, onClose }) {
 
       // Fetch individual pings for this time period
       const response = await fetch(
-        `${import.meta.env.VITE_API_URL}/public/ping-logs/${service.id}/drill-down?start=${startTime.toISOString()}&end=${endTime.toISOString()}`
+        `${import.meta.env.VITE_API_URL}/public/ping-logs/${service.id}/drill-down?start=${startTime.toISOString()}&end=${endTime.toISOString()}`,
+        { headers: authHeaders() }
       );
       const data = await response.json();
 

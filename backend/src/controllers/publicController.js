@@ -4,6 +4,32 @@ import {
   getIncidentForResponder,
 } from '../services/criticalAlertService.js';
 
+// A signed-in admin sees every service; a visitor sees only public ones.
+// Used by the routes mounted with optionalAuth in routes/public.js.
+const canViewApi = async (req, apiId) => {
+  if (req.user) return true;
+  const result = await query(
+    'SELECT 1 FROM apis WHERE id = $1 AND is_active = true AND is_public = true',
+    [apiId]
+  );
+  return result.rows.length > 0;
+};
+
+// SQL fragment limiting ping_logs to services the caller may see.
+// Returns '' for a signed-in admin. Contains no user input.
+const visibleApiFilter = (req) =>
+  req.user
+    ? ''
+    : ' AND api_id IN (SELECT id FROM apis WHERE is_active = true AND is_public = true)';
+
+// Same 404 for "no such service" and "not yours", so the response does not
+// reveal whether a hidden service exists.
+const notFound = (res) =>
+  res.status(404).json({
+    error: 'Not found',
+    message: 'Service not found',
+  });
+
 // Get overall system status
 export const getOverallStatus = async (req, res) => {
   try {
@@ -324,15 +350,17 @@ export const getTimeline = async (req, res) => {
         ) as uptime_percentage
       FROM ping_logs
       WHERE pinged_at >= CURRENT_DATE - INTERVAL '90 days'
+      ${visibleApiFilter(req)}
       GROUP BY DATE(pinged_at), api_id
       ORDER BY date DESC, api_id
     `);
 
-    // Get API names
+    // Get API names. A signed-in admin also gets the private ones, so every
+    // api_id in the timeline above has a matching name.
     const apis = await query(`
       SELECT id, name
       FROM apis
-      WHERE is_active = true AND is_public = true
+      WHERE is_active = true ${req.user ? '' : 'AND is_public = true'}
       ORDER BY name
     `);
 
@@ -381,6 +409,7 @@ export const getResponseTimes = async (req, res) => {
         COUNT(*) as total_count
       FROM ping_logs
       WHERE pinged_at >= NOW() - INTERVAL '${interval}'
+      ${visibleApiFilter(req)}
     `;
 
     const values = [];
@@ -415,6 +444,8 @@ export const getPingLogs = async (req, res) => {
   try {
     const { apiId } = req.params;
     const limit = parseInt(req.query.limit) || 60; // Default to 1 hour (60 pings)
+
+    if (!(await canViewApi(req, apiId))) return notFound(res);
 
     const result = await query(
       `SELECT
@@ -452,13 +483,18 @@ export const getAggregatedPingLogs = async (req, res) => {
     const { apiId } = req.params;
     const { period, timezone } = req.query; // '7d' or '90d', and optional timezone
 
+    if (!(await canViewApi(req, apiId))) return notFound(res);
+
     // Determine aggregation interval and time range
     const config = {
       '7d': { interval: 'hour', days: 7 },
       '90d': { interval: 'day', days: 90 }
     };
 
-    const periodConfig = config[period];
+    // hasOwnProperty so inherited keys ('constructor', 'toString') cannot pass this check
+    const periodConfig = Object.prototype.hasOwnProperty.call(config, period)
+      ? config[period]
+      : null;
     if (!periodConfig) {
       return res.status(400).json({
         error: 'Invalid period',
@@ -524,6 +560,8 @@ export const getDrillDownPingLogs = async (req, res) => {
   try {
     const { apiId } = req.params;
     const { start, end } = req.query;
+
+    if (!(await canViewApi(req, apiId))) return notFound(res);
 
     if (!start || !end) {
       return res.status(400).json({
