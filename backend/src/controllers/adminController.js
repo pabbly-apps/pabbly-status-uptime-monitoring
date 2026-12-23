@@ -40,6 +40,26 @@ function originOf(value) {
   }
 }
 
+// The placeholder the settings form shows in place of a stored secret.
+const SECRET_MASK = '••••••••••••••••';
+
+// Whether an incoming secret field leaves the stored secret alone.
+//
+// The settings form posts every field back on every save, so "no new secret"
+// arrives in four shapes: absent, null, empty, or the mask the form was filled
+// with. Only a real value replaces what is stored. Treating an empty string as
+// "erase it" is what wiped the Home Assistant token: a page loaded before the
+// token existed carries '' in that field, and saving any unrelated setting -
+// adding an alarm device does exactly that - destroyed a working token with no
+// warning, leaving the critical alarm unable to authenticate.
+//
+// Both halves of the decision must use this: whether to write the column, and
+// whether the "re-enter the secret when the host changes" check applies. If the
+// two disagree, a blank field becomes a way to aim a stored secret at someone
+// else's server.
+const keepsStoredSecret = (value) =>
+  value === undefined || value === null || value === '' || value === SECRET_MASK;
+
 function validateNumber(value, fieldName, min, max) {
   const num = Number(value);
   if (isNaN(num) || !Number.isFinite(num)) return `${fieldName} must be a valid number`;
@@ -841,12 +861,12 @@ export const getSettings = async (req, res) => {
 
     const settings = result.rows[0] || {};
     if (settings.smtp_pass) {
-      settings.smtp_pass = '••••••••••••••••';
+      settings.smtp_pass = SECRET_MASK;
     }
     // The Home Assistant long-lived token grants full control of that instance.
     // Never send it back to the browser.
     if (settings.ha_token) {
-      settings.ha_token = '••••••••••••••••';
+      settings.ha_token = SECRET_MASK;
     }
 
     res.json({
@@ -905,7 +925,7 @@ export const updateSettings = async (req, res) => {
 
     // A stored token must not follow the URL to a new host: that would hand it
     // to whoever runs that host. Moving host means entering the token again.
-    if (ha_base_url && (ha_token === undefined || ha_token === '••••••••••••••••')) {
+    if (ha_base_url && keepsStoredSecret(ha_token)) {
       const stored = (await query('SELECT ha_base_url, ha_token FROM system_settings WHERE id = 1')).rows[0];
       if (stored?.ha_token && originOf(ha_base_url) !== originOf(stored.ha_base_url)) {
         return validationError(res, 'Enter the Home Assistant token again when changing its URL');
@@ -1000,8 +1020,8 @@ export const updateSettings = async (req, res) => {
       paramCount++;
     }
 
-    // Skip the masked placeholder so re-saving the form doesn't wipe the token.
-    if (ha_token !== undefined && ha_token !== '••••••••••••••••') {
+    // Anything that is not a real new token keeps the stored one.
+    if (!keepsStoredSecret(ha_token)) {
       updates.push(`ha_token = $${paramCount}`);
       values.push(encrypt(ha_token));
       paramCount++;
@@ -1075,8 +1095,8 @@ export const updateSettings = async (req, res) => {
     }
 
     const updated = result.rows[0] || {};
-    if (updated.smtp_pass) updated.smtp_pass = '••••••••••••••••';
-    if (updated.ha_token) updated.ha_token = '••••••••••••••••';
+    if (updated.smtp_pass) updated.smtp_pass = SECRET_MASK;
+    if (updated.ha_token) updated.ha_token = SECRET_MASK;
 
     res.json({
       success: true,
@@ -1170,7 +1190,7 @@ export const getEmailSettings = async (req, res) => {
       smtp_host: settings.smtp_host || '',
       smtp_port: settings.smtp_port || 587,
       smtp_user: settings.smtp_user || '',
-      smtp_pass: settings.smtp_pass ? '••••••••••••••••' : '',
+      smtp_pass: settings.smtp_pass ? SECRET_MASK : '',
       smtp_from: settings.smtp_from || '',
       smtp_recipients: settings.smtp_recipients || '',
     };
@@ -1204,7 +1224,7 @@ export const updateEmailSettings = async (req, res) => {
     let updateQuery;
     let values;
 
-    if (smtp_pass === '••••••••••••••••') {
+    if (keepsStoredSecret(smtp_pass)) {
       // The stored password must not follow the settings to a new server.
       const stored = (await query('SELECT smtp_host, smtp_pass FROM system_settings WHERE id = 1')).rows[0];
       const host = (value) => (value || '').trim().toLowerCase();
@@ -1212,7 +1232,7 @@ export const updateEmailSettings = async (req, res) => {
         return validationError(res, 'Enter the SMTP password again when changing the SMTP host');
       }
 
-      // Don't update password if it's the placeholder
+      // Keep the stored password: leave the column out of the UPDATE.
       updateQuery = `
         UPDATE system_settings
         SET smtp_host = $1,

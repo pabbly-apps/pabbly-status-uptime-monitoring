@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.9.9] - 2026-12-23
+
+### Fixed
+
+- Saving settings no longer erases a stored Home Assistant token or SMTP password. The form posts every field back on every save, so a page opened before a credential existed carried an empty value in that field and wiped it on the next save of any unrelated setting - adding or removing an alarm device does exactly that. A stored credential is now replaced only when a real new value is entered.
+- The "enter the credential again when the host changes" check now covers the same cases, so a blank credential field cannot be used to aim a stored credential at a different server.
+
+**Migration:** none. `pm2 restart` is enough. Re-enter the Home Assistant token once: the stored one was lost before this fix.
+
+---
+
 ## [1.9.8] - 2026-12-22
 
 ### Fixed
