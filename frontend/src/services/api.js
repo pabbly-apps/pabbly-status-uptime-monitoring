@@ -37,4 +37,9 @@ api.interceptors.response.use(
   }
 );
 
+api.paths = {
+  status: '/api/public/status',
+  accessConfig: '/api/platform/access-config/list',
+};
+
 export default api;
